@@ -132,6 +132,9 @@ function fechaVenta(v){
   return `${p2(b)}/${p2(a)}/${m[3]}`;                  // mes/día/año -> día/mes/año
 }
 
+/* La descripción del pago a veces trae " - NaN" cuando no hay meses: no se imprime */
+const limpiarPago = s => String(s || '').replace(/\s*-\s*NaN\b/gi, '').trim();
+
 /* Fecha y hora de emisión del ticket, 24 h */
 function fechaTxt(){
   const d = new Date(), p = n => String(n).padStart(2, '0');
@@ -188,7 +191,7 @@ function modeloTicket(){
   const subAcc  = acc.reduce((s, x) => s + x.total, 0);
   const envio   = num(get('e'));
   const total   = q.has('t') || !hayDatos ? num(get('t')) : subDisp + subAcc + envio;
-  const pago = k => list(k).filter(Boolean).join(' / ');
+  const pago = k => list(k).map(limpiarPago).filter(Boolean).join(' / ');
   const pd = pago('pd'), pa = pago('pa');
   // Punto de venta: junta dispositivos y accesorios sin repetir (WhatsApp y Whatsapp cuentan como el mismo)
   const puntoVenta = [...list('pvd'), ...list('pva')].filter(Boolean)
