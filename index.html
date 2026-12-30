@@ -78,6 +78,8 @@ const SEP = '~';
    n   NumFactura                    f   Fecha (mes/día/año)
    cli Nombre del cliente            tel Teléfono
    as  Asistente (Nombre_Vendedor del primer dispositivo)
+   pvd Punto de venta de los dispositivos (POS de RAW_Data)
+   pva Punto de venta de los accesorios (POS de Pedidos)
    dm  Modelo      dc Capacidad      dk Color      es Estado_Dispositivo      ri IMEI      dp Precio_Venta
    a1, a2, a3  LVL1, LVL2, LVL3      aq Cantidad_Vendida      au Precio_Venta      at Total_Fila
    pd  Pago dispositivos             pa Pago accesorios (Descripcion_Pago)
@@ -88,7 +90,7 @@ const q = new URLSearchParams(location.search);
 const hayDatos = q.has('n') || q.has('dm') || q.has('a1');
 
 const DEMO = {
-  n:'FC-0001', f:'10/25/2026', cli:'Cliente de prueba', tel:'7000-0000', as:'Jairo',
+  n:'FC-0001', f:'10/25/2026', cli:'Cliente de prueba', tel:'7000-0000', as:'Jairo', pvd:'WhatsApp~WhatsApp', pva:'Tienda',
   dm:'iPhone 15 Pro Max~iPhone 13', dc:'256 GB~128 GB', dk:'Titanio~Azul', es:'Nuevo~Usado',
   ri:'356789012345678~356789012349999', dp:'950~450',
   a1:'Cables~Protectores', a2:'USB-C~iPhone 15', a3:'Anker 1m~Vidrio templado', aq:'2~1', au:'8~5', at:'16~5',
@@ -129,6 +131,9 @@ function fechaVenta(v){
   if (a > 12) return `${p2(a)}/${p2(b)}/${m[3]}`;      // ya viene día/mes/año
   return `${p2(b)}/${p2(a)}/${m[3]}`;                  // mes/día/año -> día/mes/año
 }
+
+/* La descripción del pago a veces trae " - NaN" cuando no hay meses: no se imprime */
+const limpiarPago = s => String(s || '').replace(/\s*-\s*NaN\b/gi, '').trim();
 
 /* Fecha y hora de emisión del ticket, 24 h */
 function fechaTxt(){
@@ -186,8 +191,11 @@ function modeloTicket(){
   const subAcc  = acc.reduce((s, x) => s + x.total, 0);
   const envio   = num(get('e'));
   const total   = q.has('t') || !hayDatos ? num(get('t')) : subDisp + subAcc + envio;
-  const pago = k => list(k).filter(Boolean).join(' / ');
+  const pago = k => list(k).map(limpiarPago).filter(Boolean).join(' / ');
   const pd = pago('pd'), pa = pago('pa');
+  // Punto de venta: junta dispositivos y accesorios sin repetir (WhatsApp y Whatsapp cuentan como el mismo)
+  const puntoVenta = [...list('pvd'), ...list('pva')].filter(Boolean)
+    .filter((v, i, t) => t.findIndex(x => x.toLowerCase() === v.toLowerCase()) === i).join(' / ');
   const refs = [...list('rd'), ...list('rp')].filter(Boolean).join(', ');
   const nombreItem = s => { set({ b: true }); partir(s, Math.floor(N * 0.8)).forEach(t => ln(t)); set({ b: false }); };
 
@@ -208,6 +216,7 @@ function modeloTicket(){
   filaSi('Cliente:', get('cli'));
   filaSi('Tel:', get('tel'));
   filaSi('Asistente:', get('as'));
+  filaSi('Punto de venta:', puntoVenta);
   sep();
 
   /* Ítems: dispositivos primero, accesorios después, todo consecutivo */
