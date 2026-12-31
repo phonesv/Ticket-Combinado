@@ -83,6 +83,9 @@ const SEP = '~';
    dm  Modelo      dc Capacidad      dk Color      es Estado_Dispositivo      ri IMEI      dp Precio_Venta
    a1, a2, a3  LVL1, LVL2, LVL3      aq Cantidad_Vendida      au Precio_Venta      at Total_Fila
    pd  Pago dispositivos             pa Pago accesorios (Descripcion_Pago)
+   pdt, pdm, pdb, pdx, pdg  Tipo_Pago, Monto_Tarjeta, Banco, Meses y Total de cada dispositivo
+   pdm2, pdb2, pdx2         Monto_Tarjeta2, Banco2 y Meses2 (Dos Tarjetas)
+   pat, pam, pab, pax, pag  lo mismo de cada pedido de accesorios
    rd  IDDispositivo de los dispositivos (Ref)
    rp  IDPedido de los pedidos de accesorios
    e   Envío total                   t  Total general */
@@ -94,7 +97,8 @@ const DEMO = {
   dm:'iPhone 15 Pro Max~iPhone 13', dc:'256 GB~128 GB', dk:'Titanio~Azul', es:'Nuevo~Usado',
   ri:'356789012345678~356789012349999', dp:'950~450',
   a1:'Cables~Protectores', a2:'USB-C~iPhone 15', a3:'Anker 1m~Vidrio templado', aq:'2~1', au:'8~5', at:'16~5',
-  pd:'Transferencia', pa:'Efectivo', rd:'DISP-123~DISP-124', rp:'PED-456', e:'5', t:'1426'
+  pd:'Transferencia', pa:'Efectivo',
+  pdt:'Combinado~Transferencia', pdm:'600~', pdb:'Agricola~', pdx:'12~', pdg:'950~450', pat:'Efectivo', rd:'DISP-123~DISP-124', rp:'PED-456', e:'5', t:'1426'
 };
 const raw  = k => hayDatos ? (q.get(k) || '') : (DEMO[k] || '');
 const get  = k => raw(k).trim();
@@ -134,6 +138,80 @@ function fechaVenta(v){
 
 /* La descripción del pago a veces trae " - NaN" cuando no hay meses: no se imprime */
 const limpiarPago = s => String(s || '').replace(/\s*-\s*NaN\b/gi, '').trim();
+
+/* ===== Texto de "Pago" según el tipo (Tipo_Pago) =====
+   x = { tipo, desc, monto, banco, meses, monto2, banco2, meses2, total }
+   Lo que venga vacío (o "NaN") no se imprime. Un tipo desconocido muestra la descripción escrita. */
+const montoPago = s => {
+  let t = String(s ?? '').replace(/[^0-9.,-]/g, '');
+  const c = t.lastIndexOf(','), p = t.lastIndexOf('.');
+  if (c >= 0 && p >= 0) t = c > p ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
+  else if (c >= 0) t = /,\d{1,2}$/.test(t) ? t.replace(',', '.') : t.replace(/,/g, '');
+  const n = parseFloat(t); return isNaN(n) ? 0 : n;
+};
+const dinero = n => MONEDA + n.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+const esPaypal = b => /paypal/i.test(b || '');
+const nombreBanco = b => {
+  b = String(b || '').trim(); if (!b || /^nan$/i.test(b)) return '';
+  if (esPaypal(b)) return 'PayPal';
+  b = b.replace(/^cuscatlan$/i, 'Cuscatlán').replace(/^agricola$/i, 'Agrícola');
+  return /^banco\b/i.test(b) ? b : 'Banco ' + b;
+};
+const mesesTxt = m => { const n = parseInt(m, 10); return n > 0 ? n + (n === 1 ? ' mes' : ' meses') : ''; };
+/* "$600.00 con tarjeta Banco Agrícola (12 meses)" o "$600.00 vía PayPal" */
+const parteTarjeta = (monto, banco, meses) => {
+  const m = montoPago(monto), t = mesesTxt(meses), b = nombreBanco(banco), plazo = t ? ` (${t})` : '';
+  if (esPaypal(banco)) return (m > 0 ? dinero(m) + ' ' : '') + 'vía PayPal' + plazo;
+  return (m > 0 ? dinero(m) + ' con ' : '') + 'tarjeta' + (b ? ' ' + b : '') + plazo;
+};
+function textoPago(x){
+  const tipo = String(x.tipo || '').trim(), b = nombreBanco(x.banco), t = mesesTxt(x.meses);
+  switch (tipo.toLowerCase()) {
+    case 'efectivo':      return 'Efectivo';
+    case 'transferencia': return 'Transferencia';
+    case 'paypal':        return 'Completo vía PayPal';
+    case 'tarjeta (completo)':
+      return esPaypal(x.banco) ? 'Completo vía PayPal' : 'Completo con tarjeta' + (b ? ' ' + b : '');
+    case 'tasa cero':
+      return 'Tasa cero' + (t ? ' a ' + t : '') + ' sin intereses' + (b ? ' - ' + b : '');
+    case 'combinado': {
+      const m = montoPago(x.monto), otro = m > 0 ? Math.round((montoPago(x.total) - m) * 100) / 100 : 0;
+      return 'Combinado: ' + parteTarjeta(x.monto, x.banco, x.meses) + ' + ' + (otro > 0 ? dinero(otro) + ' ' : '') + 'otro';
+    }
+    case 'dos tarjetas':
+      return parteTarjeta(x.monto, x.banco, x.meses) + ' + ' + parteTarjeta(x.monto2, x.banco2, x.meses2);
+  }
+  return limpiarPago(x.desc) || tipo;
+}
+
+/* Pagos de varias ventas: una lista por columna (p = 'pd' dispositivos, 'pa' accesorios).
+   Si las listas no cuadran entre sí, devuelve '' y se imprime la descripción de siempre. */
+function pagosDeVentas(p){
+  const col = k => { const v = raw(p + k); return v.trim() ? v.split(/~|^\s*,\s*|\s*,\s*$/).map(s => s.trim()) : []; };
+  const tipos = col('t').filter(Boolean), n = tipos.length;
+  if (!n || (hayDatos && !q.has(p + 'b'))) return '';
+  const lleva = re => tipos.map(t => re.test(t));
+  const conBanco = lleva(/^(tasa cero|combinado|dos tarjetas|tarjeta \(completo\)|paypal)$/i);
+  const conMonto = lleva(/^(combinado|dos tarjetas)$/i), dos = lleva(/^dos tarjetas$/i), combi = lleva(/^combinado$/i);
+  let ok = true;
+  // Lista completa: va por posición. Si AppSheet quitó los vacíos: se reparte solo entre las ventas que llevan ese dato.
+  const repartir = (k, usa, esencial) => {
+    const v = col(k); if (v.length === n) return v;
+    const llenos = v.filter(s => s && !/^nan$/i.test(s) && !(/^m/.test(k) && !montoPago(s)));
+    const quienes = usa.filter(Boolean).length;
+    if (llenos.length === quienes) { let i = 0; return usa.map(u => u ? llenos[i++] : ''); }
+    if (esencial && quienes && llenos.length) ok = false;
+    return usa.map(() => '');
+  };
+  const total = repartir('g', tipos.map(() => true)), banco = repartir('b', conBanco, true), monto = repartir('m', conMonto, true);
+  const meses = repartir('x', lleva(/^(tasa cero|combinado|dos tarjetas)$/i), true);
+  const monto2 = repartir('m2', dos, true), banco2 = repartir('b2', dos, true), meses2 = repartir('x2', dos, true);
+  if (!ok) return '';
+  // Las ventas con montos se listan todas; los textos iguales sin monto salen una sola vez
+  return tipos.map((tipo, i) => ({ conMonto: conMonto[i], s: textoPago({ tipo, banco:banco[i], meses:meses[i], monto:monto[i],
+      monto2:monto2[i], banco2:banco2[i], meses2:meses2[i], total:total[i] }) }))
+    .filter((x, i, a) => x.conMonto || a.findIndex(y => y.s === x.s) === i).map(x => x.s).join(' / ');
+}
 
 /* Fecha y hora de emisión del ticket, 24 h */
 function fechaTxt(){
@@ -192,7 +270,7 @@ function modeloTicket(){
   const envio   = num(get('e'));
   const total   = q.has('t') || !hayDatos ? num(get('t')) : subDisp + subAcc + envio;
   const pago = k => list(k).map(limpiarPago).filter(Boolean).join(' / ');
-  const pd = pago('pd'), pa = pago('pa');
+  const pd = pagosDeVentas('pd') || pago('pd'), pa = pagosDeVentas('pa') || pago('pa');
   // Punto de venta: junta dispositivos y accesorios sin repetir (WhatsApp y Whatsapp cuentan como el mismo)
   const puntoVenta = [...list('pvd'), ...list('pva')].filter(Boolean)
     .filter((v, i, t) => t.findIndex(x => x.toLowerCase() === v.toLowerCase()) === i).join(' / ');
