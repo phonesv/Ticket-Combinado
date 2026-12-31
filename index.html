@@ -254,6 +254,14 @@ function modeloTicket(){
     ln(a); partir(b, w).forEach(t => ln(' '.repeat(w - t.length) + t));
   };
   const filaSi = (a, b) => { if (b) fila(a, b); };
+  // Pago: la etiqueta queda a la izquierda y el texto baja en su propia columna, siempre a la derecha
+  const filaPago = (a, b) => {
+    if (!b) return;
+    const w = cols(), ancho = w - a.length - 2;
+    // Se mantienen juntos: "(12 meses)", "a 24 meses", "Banco X" y el signo con lo que le sigue ("+ $350.00", "- Banco X")
+    const junto = b.replace(/(\d+) (mes(?:es)?)/g, '$1\u0001$2').replace(/\bBanco (?=\S)/g, 'Banco\u0001').replace(/ ([-+\/|]) /g, ' $1\u0001');
+    partir(junto, ancho).map(t => t.replace(/\u0001/g, ' ')).forEach((t, i) => { const izq = i ? '' : a; ln(izq + ' '.repeat(w - izq.length - t.length) + t); });
+  };
 
   /* Datos (mismo cálculo que antes) */
   const dm = list('dm'), dc = list('dc'), dk = list('dk'), es = list('es'), ri = list('ri'), dp = list('dp');
@@ -321,8 +329,8 @@ function modeloTicket(){
   set({ b: true, x2: true }); fila('TOTAL:', money(total)); set({ b: false, x2: false });
   sep();
 
-  if (disp.length) filaSi('Pago dispositivos:', pd);
-  if (acc.length)  filaSi('Pago accesorios:', pa);
+  if (disp.length) filaPago('Pago dispositivos:', pd);
+  if (acc.length)  filaPago('Pago accesorios:', pa);
   if (refs) { ln(''); set({ fb: true }); partir('Ref: ' + refs).forEach(t => ln(t)); set({ fb: false }); }
   sep();
 
